@@ -37,6 +37,9 @@ export const sendInvite = onCall(async (request) => {
 
   const normalizedEmail = email.trim().toLowerCase();
   const inviter = await assertWorkspaceRole(workspaceId, request.auth.uid, ['owner', 'admin']);
+  if (inviter.role === 'admin' && role === 'admin') {
+    throw new HttpsError('permission-denied', 'Only workspace owners can invite admins.');
+  }
 
   const wsSnap = await db.doc(`workspaces/${workspaceId}`).get();
   if (!wsSnap.exists) throw new HttpsError('not-found', 'Workspace not found.');
@@ -191,7 +194,16 @@ export const removeMember = onCall(async (request) => {
   const targetRole = targetSnap.data()!.role;
 
   if (targetRole === 'owner') {
-    throw new HttpsError('permission-denied', 'Cannot remove workspace owner.');
+    const owners = await db
+      .collection(`workspaces/${workspaceId}/members`)
+      .where('role', '==', 'owner')
+      .get();
+    if (owners.size <= 1) {
+      throw new HttpsError('failed-precondition', 'Cannot remove the sole remaining owner.');
+    }
+    if (caller.role !== 'owner') {
+      throw new HttpsError('permission-denied', 'Only owners can remove another owner.');
+    }
   }
   if (caller.role === 'admin' && targetRole === 'admin') {
     throw new HttpsError('permission-denied', 'Only owners can remove admins.');

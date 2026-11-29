@@ -1,7 +1,8 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export type WorkspaceRole = 'owner' | 'admin' | 'member';
-export type ProjectRole = 'lead' | 'editor' | 'viewer';
+export type ProjectRole = 'lead' | 'team_member' | 'viewer';
+export type LegacyProjectRole = ProjectRole | 'editor';
 export type ProjectStatus = 'active' | 'on_hold' | 'completed' | 'archived';
 export type ProjectVisibility = 'workspace' | 'private';
 
@@ -50,7 +51,6 @@ export interface Workspace {
   logoURL: string | null;
   ownerId: string;
   memberCount: number;
-  onlyOwnerCanAssign?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

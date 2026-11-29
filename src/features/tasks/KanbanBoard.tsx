@@ -25,9 +25,8 @@ interface Props {
   projectId: string;
   statuses: ProjectStatusConfig[];
   tasks: TaskItem[];
-  currentUserId?: string;
-  isWorkspaceOwner?: boolean;
-  canCreateTasks?: boolean;
+  canMoveTask: (task: TaskItem) => boolean;
+  canCreateTasks: boolean;
   onAddTask: (statusId: string) => void;
   onSelectTask: (task: TaskItem) => void;
 }
@@ -70,28 +69,35 @@ function KanbanColumn({
             {tasks.length}
           </span>
         </div>
-        {canCreateTasks && (
-          <button
-            type="button"
-            onClick={onAddTask}
-            className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] cursor-pointer"
-            title={`Add task to ${status.label}`}
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        )}
-      </div>
-
-      {canCreateTasks && (
         <button
           type="button"
+          disabled={!canCreateTasks}
           onClick={onAddTask}
-          className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/70 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] cursor-pointer"
+          className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+          title={
+            canCreateTasks
+              ? `Add task to ${status.label}`
+              : 'Only Owners, Admins, or Project Leads can create tasks.'
+          }
         >
-          <Plus className="h-3.5 w-3.5" />
-          Add new task
+          <Plus className="h-4 w-4" />
         </button>
-      )}
+      </div>
+
+      <button
+        type="button"
+        disabled={!canCreateTasks}
+        onClick={onAddTask}
+        title={
+          canCreateTasks
+            ? `Add task to ${status.label}`
+            : 'Only Owners, Admins, or Project Leads can create tasks.'
+        }
+        className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/70 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-[var(--border-strong)] disabled:hover:text-[var(--text-secondary)] cursor-pointer"
+      >
+        <Plus className="h-3.5 w-3.5" />
+        Add new task
+      </button>
 
       <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
         <div className="flex flex-1 flex-col gap-2.5 min-h-[120px]">
@@ -114,17 +120,12 @@ export function KanbanBoard({
   projectId,
   statuses,
   tasks,
-  currentUserId,
-  isWorkspaceOwner = false,
-  canCreateTasks = true,
+  canMoveTask,
+  canCreateTasks,
   onAddTask,
   onSelectTask,
 }: Props) {
-  const canDragTask = React.useCallback(
-    (task: TaskItem) =>
-      isWorkspaceOwner || (Boolean(currentUserId) && task.assigneeIds.includes(currentUserId!)),
-    [isWorkspaceOwner, currentUserId],
-  );
+  const canDragTask = canMoveTask;
   const [optimisticMove, setOptimisticMove] = React.useState<{
     id: string;
     status: string;

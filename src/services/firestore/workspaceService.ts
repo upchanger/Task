@@ -81,16 +81,6 @@ export async function updateWorkspaceDetails(
   });
 }
 
-export async function updateWorkspaceTaskPolicy(
-  workspaceId: string,
-  onlyOwnerCanAssign: boolean,
-): Promise<void> {
-  await updateDoc(doc(db, 'workspaces', workspaceId), {
-    onlyOwnerCanAssign,
-    updatedAt: serverTimestamp(),
-  });
-}
-
 export async function uploadWorkspaceLogo(workspaceId: string, file: File): Promise<string> {
   if (file.size > 2 * 1024 * 1024) {
     throw new Error('Logo image must be 2 MB or smaller.');
@@ -288,6 +278,19 @@ export async function updateWorkspaceMemberRole(payload: {
   targetUserId: string;
   role: WorkspaceRole;
 }): Promise<void> {
+  const ownersSnap = await getDocs(
+    query(
+      collection(db, 'workspaces', payload.workspaceId, 'members'),
+      where('role', '==', 'owner'),
+    ),
+  );
+  if (
+    ownersSnap.size <= 1 &&
+    ownersSnap.docs[0]?.id === payload.targetUserId &&
+    payload.role !== 'owner'
+  ) {
+    throw new Error('Cannot downgrade the last remaining Owner. Transfer ownership first.');
+  }
   await updateDoc(doc(db, 'workspaces', payload.workspaceId, 'members', payload.targetUserId), {
     role: payload.role,
   });
@@ -297,6 +300,20 @@ export async function removeWorkspaceMember(payload: {
   workspaceId: string;
   targetUserId: string;
 }): Promise<void> {
+  const targetSnap = await getDoc(
+    doc(db, 'workspaces', payload.workspaceId, 'members', payload.targetUserId),
+  );
+  if (targetSnap.exists() && targetSnap.data().role === 'owner') {
+    const ownersSnap = await getDocs(
+      query(
+        collection(db, 'workspaces', payload.workspaceId, 'members'),
+        where('role', '==', 'owner'),
+      ),
+    );
+    if (ownersSnap.size <= 1) {
+      throw new Error('Cannot remove the last remaining Owner. Transfer ownership first.');
+    }
+  }
   await deleteDoc(doc(db, 'workspaces', payload.workspaceId, 'members', payload.targetUserId));
   await updateDoc(doc(db, 'workspaces', payload.workspaceId), {
     memberCount: increment(-1),

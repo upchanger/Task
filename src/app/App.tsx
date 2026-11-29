@@ -81,10 +81,10 @@ function AuthenticatedWorkspaceRoutes() {
           }
         >
           <Route index element={<DashboardPage projects={visibleProjects} />} />
-          <Route path="/my-tasks" element={<MyTasksPage />} />
+          <Route path="/my-tasks" element={<MyTasksPage projects={visibleProjects} />} />
           <Route path="/projects" element={<ProjectsPage projects={visibleProjects} />} />
           <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
-          <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/calendar" element={<CalendarPage projects={visibleProjects} />} />
           <Route path="/members" element={<MembersPage />} />
           <Route path="/settings" element={<WorkspaceSettingsPage />} />
           <Route

@@ -44,10 +44,14 @@ interface Props {
 
 export function DashboardPage({ projects }: Props) {
   const { firebaseUser, profile } = useAuthStore();
-  const { activeWorkspaceId, memberships, loading, setActiveWorkspaceId } = useWorkspaceStore();
+  const { activeWorkspaceId, memberships, loading, setActiveWorkspaceId, getActiveRole } =
+    useWorkspaceStore();
   const [tasks, setTasks] = React.useState<TaskItem[]>([]);
   const [myInvites, setMyInvites] = React.useState<WorkspaceInvitation[]>([]);
   const [createWsOpen, setCreateWsOpen] = React.useState(false);
+
+  const activeRole = getActiveRole();
+  const isAdminOrOwner = activeRole === 'owner' || activeRole === 'admin';
 
   React.useEffect(() => {
     if (!activeWorkspaceId) return undefined;
@@ -74,8 +78,6 @@ export function DashboardPage({ projects }: Props) {
       toast.error('Action failed', getReadableErrorMessage(err));
     }
   };
-
-  const visibleTasks = activeWorkspaceId ? tasks : [];
 
   if (!loading && memberships.length === 0) {
     return (
@@ -140,30 +142,49 @@ export function DashboardPage({ projects }: Props) {
     );
   }
 
-  const totalTasks = visibleTasks.length;
-  const completedTasks = visibleTasks.filter((t) => t.status === 'completed').length;
+  // Scope dashboard metrics by role (Section 10):
+  // - Owner/Admin: workspace-wide across all projects & tasks
+  // - Member: only explicitly assigned projects (excluding implicit public-viewer projects) & tasks assigned to them
+  const scopedProjects = isAdminOrOwner
+    ? projects
+    : projects.filter((p) => Boolean(firebaseUser && p.memberIds.includes(firebaseUser.uid)));
+
+  const scopedProjectIds = new Set(scopedProjects.map((p) => p.id));
+
+  const scopedTasks = !activeWorkspaceId
+    ? []
+    : isAdminOrOwner
+      ? tasks
+      : tasks.filter(
+          (t) =>
+            Boolean(firebaseUser && t.assigneeIds.includes(firebaseUser.uid)) &&
+            scopedProjectIds.has(t.projectId),
+        );
+
+  const totalTasks = scopedTasks.length;
+  const completedTasks = scopedTasks.filter((t) => t.status === 'completed').length;
   const pendingTasks = totalTasks - completedTasks;
-  const overdueTasks = visibleTasks.filter(
+  const overdueTasks = scopedTasks.filter(
     (t) =>
       t.status !== 'completed' &&
       t.dueDate &&
       isPast(t.dueDate.toDate()) &&
       !isToday(t.dueDate.toDate()),
   ).length;
-  const myTasksCount = visibleTasks.filter(
+  const myTasksCount = scopedTasks.filter(
     (t) => firebaseUser && t.assigneeIds.includes(firebaseUser.uid) && t.status !== 'completed',
   ).length;
 
   const statusData = [
-    { name: 'To Do', count: visibleTasks.filter((t) => t.status === 'todo').length, color: '#93877D' },
+    { name: 'To Do', count: scopedTasks.filter((t) => t.status === 'todo').length, color: '#93877D' },
     {
       name: 'In Progress',
-      count: visibleTasks.filter((t) => t.status === 'in_progress').length,
+      count: scopedTasks.filter((t) => t.status === 'in_progress').length,
       color: '#D9822B',
     },
     {
       name: 'In Review',
-      count: visibleTasks.filter((t) => t.status === 'in_review').length,
+      count: scopedTasks.filter((t) => t.status === 'in_review').length,
       color: '#C85A32',
     },
     {
@@ -174,13 +195,25 @@ export function DashboardPage({ projects }: Props) {
   ];
 
   const priorityData = [
-    { name: 'Low', count: visibleTasks.filter((t) => t.priority === 'low').length, color: '#93877D' },
-    { name: 'Medium', count: visibleTasks.filter((t) => t.priority === 'medium').length, color: '#D9822B' },
-    { name: 'High', count: visibleTasks.filter((t) => t.priority === 'high').length, color: '#C85A32' },
-    { name: 'Urgent', count: visibleTasks.filter((t) => t.priority === 'urgent').length, color: '#C93B3B' },
+    { name: 'Low', count: scopedTasks.filter((t) => t.priority === 'low').length, color: '#93877D' },
+    {
+      name: 'Medium',
+      count: scopedTasks.filter((t) => t.priority === 'medium').length,
+      color: '#D9822B',
+    },
+    {
+      name: 'High',
+      count: scopedTasks.filter((t) => t.priority === 'high').length,
+      color: '#C85A32',
+    },
+    {
+      name: 'Urgent',
+      count: scopedTasks.filter((t) => t.priority === 'urgent').length,
+      color: '#C93B3B',
+    },
   ];
 
-  const upcomingDeadlines = visibleTasks
+  const upcomingDeadlines = scopedTasks
     .filter((t) => t.status !== 'completed' && t.dueDate)
     .slice(0, 6);
 
@@ -189,7 +222,9 @@ export function DashboardPage({ projects }: Props) {
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight">Dashboard</h1>
         <p className="text-sm text-[var(--text-secondary)]">
-          Real-time overview of workspace progress, deadlines, and workload.
+          {isAdminOrOwner
+            ? 'Workspace-wide overview of projects, tasks, and upcoming deadlines.'
+            : 'Overview of your explicitly assigned projects and tasks.'}
         </p>
       </div>
 
@@ -198,16 +233,16 @@ export function DashboardPage({ projects }: Props) {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Total Projects</span>
+              <span>{isAdminOrOwner ? 'Total Projects' : 'Assigned Projects'}</span>
               <FolderKanban className="h-4 w-4 text-[var(--accent-primary)]" />
             </div>
-            <p className="mt-2 font-display text-2xl font-bold">{projects.length}</p>
+            <p className="mt-2 font-display text-2xl font-bold">{scopedProjects.length}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Total Tasks</span>
+              <span>{isAdminOrOwner ? 'Total Tasks' : 'Assigned Tasks'}</span>
               <ListTodo className="h-4 w-4 text-[var(--text-secondary)]" />
             </div>
             <p className="mt-2 font-display text-2xl font-bold">{totalTasks}</p>
@@ -227,14 +262,16 @@ export function DashboardPage({ projects }: Props) {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Pending / Mine</span>
+              <span>Pending</span>
               <Clock className="h-4 w-4 text-[var(--accent-amber)]" />
             </div>
             <p className="mt-2 font-display text-2xl font-bold">
-              {pendingTasks}{' '}
-              <span className="text-sm font-normal text-[var(--text-muted)]">
-                ({myTasksCount} mine)
-              </span>
+              {pendingTasks}
+              {isAdminOrOwner && (
+                <span className="ml-1.5 text-sm font-normal text-[var(--text-muted)]">
+                  ({myTasksCount} mine)
+                </span>
+              )}
             </p>
           </CardContent>
         </Card>
@@ -306,15 +343,18 @@ export function DashboardPage({ projects }: Props) {
             <CardTitle>Project Progress</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {projects.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)]">No projects created yet.</p>
+            {scopedProjects.length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)]">
+                {isAdminOrOwner ? 'No projects created yet.' : 'No assigned projects yet.'}
+              </p>
             ) : (
-              projects.slice(0, 5).map((p) => {
-                const pTasks = visibleTasks.filter((t) => t.projectId === p.id);
+              scopedProjects.slice(0, 5).map((p) => {
+                const pTasks = (activeWorkspaceId ? tasks : []).filter((t) => t.projectId === p.id);
                 const total = pTasks.length || p.taskCount;
-                const done = pTasks.length > 0
-                  ? pTasks.filter((t) => t.status === 'completed').length
-                  : p.completedTaskCount;
+                const done =
+                  pTasks.length > 0
+                    ? pTasks.filter((t) => t.status === 'completed').length
+                    : p.completedTaskCount;
                 const pct = total > 0 ? Math.round((done / total) * 100) : 0;
                 return (
                   <Link key={p.id} to={`/projects/${p.id}`} className="block space-y-1.5">

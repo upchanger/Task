@@ -1,9 +1,11 @@
 import {
+  addDoc,
   arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   orderBy,
@@ -16,7 +18,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db } from '@/services/firebase/app';
+import { auth, db } from '@/services/firebase/app';
 import type {
   Project,
   ProjectMember,
@@ -24,6 +26,7 @@ import type {
   ProjectStatus,
   ProjectStatusConfig,
   ProjectVisibility,
+  TaskItem,
   WorkspaceMember,
   WorkspaceRole,
 } from '@/types/domain';
@@ -182,7 +185,7 @@ export async function addProjectMember(
   workspaceId: string,
   projectId: string,
   member: WorkspaceMember,
-  role: ProjectRole = 'editor',
+  role: ProjectRole = 'team_member',
 ): Promise<void> {
   const batch = writeBatch(db);
   batch.set(
@@ -208,6 +211,17 @@ export async function updateProjectMemberRole(
   userId: string,
   role: ProjectRole,
 ): Promise<void> {
+  if (role !== 'lead') {
+    const leadsSnap = await getDocs(
+      query(
+        collection(db, 'workspaces', workspaceId, 'projects', projectId, 'members'),
+        where('role', '==', 'lead'),
+      ),
+    );
+    if (leadsSnap.size <= 1 && leadsSnap.docs[0]?.id === userId) {
+      throw new Error('Every project must have at least one Lead. Assign another Lead first.');
+    }
+  }
   await updateDoc(
     doc(db, 'workspaces', workspaceId, 'projects', projectId, 'members', userId),
     { role },
@@ -219,13 +233,66 @@ export async function removeProjectMember(
   projectId: string,
   userId: string,
 ): Promise<void> {
+  const membersCol = collection(db, 'workspaces', workspaceId, 'projects', projectId, 'members');
+  const memberSnap = await getDoc(doc(membersCol, userId));
+  const memberData = memberSnap.exists() ? (memberSnap.data() as ProjectMember) : null;
+
+  const leadsSnap = await getDocs(query(membersCol, where('role', '==', 'lead')));
+  if (memberData?.role === 'lead' && leadsSnap.size <= 1) {
+    throw new Error('Every project must have at least one Lead. Assign another Lead first.');
+  }
+
+  // 1. Revoke project membership
   const batch = writeBatch(db);
-  batch.delete(doc(db, 'workspaces', workspaceId, 'projects', projectId, 'members', userId));
+  batch.delete(doc(membersCol, userId));
   batch.update(doc(db, 'workspaces', workspaceId, 'projects', projectId), {
     memberIds: arrayRemove(userId),
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
+
+  // 2. Unassign all tasks assigned to this member while preserving task records, comments & activity
+  const tasksSnap = await getDocs(
+    query(
+      collection(db, 'workspaces', workspaceId, 'projects', projectId, 'tasks'),
+      where('assigneeIds', 'array-contains', userId),
+    ),
+  );
+  if (!tasksSnap.empty) {
+    const taskBatch = writeBatch(db);
+    tasksSnap.docs.forEach((d) => {
+      const task = d.data() as TaskItem;
+      taskBatch.update(d.ref, {
+        assigneeIds: task.assigneeIds.filter((id) => id !== userId),
+        assigneeSummaries: task.assigneeSummaries.filter((a) => a.uid !== userId),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await taskBatch.commit();
+
+    // 3. Notify project Leads about unassigned tasks
+    const actor = auth.currentUser;
+    if (actor) {
+      const removedName = memberData?.displayName || 'A member';
+      const projectSnap = await getDoc(doc(db, 'workspaces', workspaceId, 'projects', projectId));
+      const projectName = projectSnap.exists() ? (projectSnap.data().name as string) : 'Project';
+      for (const leadDoc of leadsSnap.docs) {
+        if (leadDoc.id === userId || leadDoc.id === actor.uid) continue;
+        await addDoc(collection(db, 'users', leadDoc.id, 'notifications'), {
+          type: 'project_update',
+          title: `Tasks unassigned in ${projectName}`,
+          body: `${removedName} was removed from ${projectName}. ${tasksSnap.size} task(s) are now unassigned.`,
+          workspaceId,
+          projectId,
+          taskId: null,
+          actorId: actor.uid,
+          actorName: actor.displayName || actor.email || 'Admin',
+          read: false,
+          createdAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    }
+  }
 }
 
 export async function deleteProjectById(workspaceId: string, projectId: string): Promise<void> {

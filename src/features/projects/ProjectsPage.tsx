@@ -2,8 +2,10 @@ import * as React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { Archive, Calendar, FolderKanban, Plus } from 'lucide-react';
+import { useAuthStore } from '@/stores/authStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useUIStore } from '@/stores/uiStore';
+import { resolvePermissions } from '@/utils/permissions';
 import { updateProject } from '@/services/firestore/projectService';
 import { subscribeWorkspaceTasks } from '@/services/firestore/taskService';
 import { getReadableErrorMessage } from '@/utils/errors';
@@ -20,6 +22,7 @@ interface Props {
 
 export function ProjectsPage({ projects }: Props) {
   const navigate = useNavigate();
+  const firebaseUser = useAuthStore((s) => s.firebaseUser);
   const { activeWorkspaceId, getActiveRole } = useWorkspaceStore();
   const searchQuery = useUIStore((s) => s.searchQuery);
   const [tasks, setTasks] = React.useState<TaskItem[]>([]);
@@ -34,7 +37,8 @@ export function ProjectsPage({ projects }: Props) {
   const visibleTasks = activeWorkspaceId ? tasks : [];
 
   const role = getActiveRole();
-  const canManage = role === 'owner' || role === 'admin';
+  const perms = resolvePermissions({ userId: firebaseUser?.uid, workspaceRole: role });
+  const canManage = perms.canCreateProject;
 
   const filtered = projects.filter((p) => {
     const matchesArchive = showArchived ? p.status === 'archived' : p.status !== 'archived';
@@ -77,8 +81,16 @@ export function ProjectsPage({ projects }: Props) {
             <Archive className="h-3.5 w-3.5" />
             {showArchived ? 'Show active' : 'Archived'}
           </Button>
-          {canManage && activeWorkspaceId && (
-            <Button onClick={() => setCreateOpen(true)}>
+          {activeWorkspaceId && (
+            <Button
+              disabled={!canManage}
+              title={
+                canManage
+                  ? 'Create a new project'
+                  : 'Only Workspace Owners and Admins can create projects.'
+              }
+              onClick={() => setCreateOpen(true)}
+            >
               <Plus className="h-4 w-4" />
               New project
             </Button>
@@ -168,15 +180,19 @@ export function ProjectsPage({ projects }: Props) {
                             ? format(project.deadline.toDate(), 'MMM d, yyyy')
                             : 'No deadline'}
                         </span>
-                        {canManage && (
-                          <button
-                            type="button"
-                            onClick={(e) => handleToggleArchive(e, project)}
-                            className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                          >
-                            {project.status === 'archived' ? 'Restore' : 'Archive'}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={!canManage}
+                          title={
+                            canManage
+                              ? undefined
+                              : 'Only Workspace Owners and Admins can archive or restore projects.'
+                          }
+                          onClick={(e) => canManage && handleToggleArchive(e, project)}
+                          className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                        >
+                          {project.status === 'archived' ? 'Restore' : 'Archive'}
+                        </button>
                       </div>
                     </div>
                   </CardContent>

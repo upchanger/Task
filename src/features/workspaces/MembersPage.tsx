@@ -15,6 +15,7 @@ import {
 } from '@/services/firestore/workspaceService';
 import { useAuthStore } from '@/stores/authStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { resolvePermissions } from '@/utils/permissions';
 import { getReadableErrorMessage } from '@/utils/errors';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
@@ -32,8 +33,7 @@ export function MembersPage() {
   const [myInvites, setMyInvites] = React.useState<WorkspaceInvitation[]>([]);
 
   const myRole = getActiveRole();
-  const canManage = myRole === 'owner' || myRole === 'admin';
-  const isOwner = myRole === 'owner';
+  const perms = resolvePermissions({ userId: firebaseUser?.uid, workspaceRole: myRole });
 
   const {
     register,
@@ -49,29 +49,33 @@ export function MembersPage() {
     if (!activeWorkspaceId) return;
     const unsubMembers = subscribeWorkspaceMembers(activeWorkspaceId, setMembers);
     let unsubInvites = () => {};
-    if (canManage) {
+    if (perms.canInviteWorkspaceMembers) {
       unsubInvites = subscribeWorkspaceInvitations(activeWorkspaceId, setWorkspaceInvites);
     }
     return () => {
       unsubMembers();
       unsubInvites();
     };
-  }, [activeWorkspaceId, canManage]);
+  }, [activeWorkspaceId, perms.canInviteWorkspaceMembers]);
 
   React.useEffect(() => {
     if (!firebaseUser?.email) return;
     return subscribeUserPendingInvitations(firebaseUser.email, setMyInvites);
   }, [firebaseUser?.email]);
 
+  const owners = members.filter((m) => m.role === 'owner');
+  const admins = members.filter((m) => m.role === 'admin');
+  const ordinaryMembers = members.filter((m) => m.role === 'member');
+
   const onInvite = async (data: InviteMemberInput) => {
-    if (!activeWorkspaceId) return;
+    if (!activeWorkspaceId || !perms.canInviteWorkspaceMembers) return;
     try {
       await sendWorkspaceInvite({
         workspaceId: activeWorkspaceId,
         email: data.email.toLowerCase(),
-        role: data.role,
+        role: perms.canInviteWorkspaceAdmin ? data.role : 'member',
       });
-      toast.success('Invitation sent', `Invited ${data.email} as ${data.role}.`);
+      toast.success('Invitation sent', `Invited ${data.email}.`);
       reset({ email: '', role: 'member' });
     } catch (err) {
       toast.error('Invitation failed', getReadableErrorMessage(err));
@@ -79,7 +83,7 @@ export function MembersPage() {
   };
 
   const handleRoleChange = async (targetUserId: string, role: WorkspaceRole) => {
-    if (!activeWorkspaceId) return;
+    if (!activeWorkspaceId || !perms.canChangeWorkspaceRoles) return;
     try {
       await updateWorkspaceMemberRole({ workspaceId: activeWorkspaceId, targetUserId, role });
       toast.success('Role updated');
@@ -121,12 +125,91 @@ export function MembersPage() {
     }
   };
 
+  const renderGroup = (title: string, groupMembers: WorkspaceMember[]) => (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          {title} ({groupMembers.length})
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="divide-y divide-[var(--border-subtle)]">
+        {groupMembers.length === 0 ? (
+          <p className="py-2 text-xs text-[var(--text-muted)]">No users in this category.</p>
+        ) : (
+          groupMembers.map((member) => {
+            const isSelf = member.userId === firebaseUser?.uid;
+            const canRemove = perms.canRemoveWorkspaceMember(
+              member.role,
+              owners.length,
+              member.userId,
+            );
+            const isLastOwner = member.role === 'owner' && owners.length <= 1;
+            const removeTooltip = isLastOwner
+              ? 'The last remaining Owner cannot be removed without transferring ownership first.'
+              : !canRemove
+                ? 'Insufficient permissions to remove this user.'
+                : `Remove ${member.displayName}`;
+            const roleTooltip = isLastOwner
+              ? 'Transfer ownership before downgrading the last remaining Owner.'
+              : !perms.canChangeWorkspaceRoles
+                ? 'Only workspace Owners can change workspace roles.'
+                : 'Change workspace role';
+
+            return (
+              <div
+                key={member.userId}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+              >
+                <div className="flex items-center gap-3">
+                  <Avatar src={member.photoURL} name={member.displayName} />
+                  <div>
+                    <p className="text-sm font-medium">
+                      {member.displayName}{' '}
+                      {isSelf && <span className="text-xs text-[var(--text-muted)]">(You)</span>}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)]">{member.email}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={member.role}
+                    disabled={!perms.canChangeWorkspaceRoles || isLastOwner}
+                    title={roleTooltip}
+                    onChange={(e) =>
+                      handleRoleChange(member.userId, e.target.value as WorkspaceRole)
+                    }
+                    className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs capitalize disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <option value="member">Member</option>
+                    <option value="admin">Admin</option>
+                    <option value="owner">Owner</option>
+                  </select>
+
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    disabled={!canRemove}
+                    title={removeTooltip}
+                    onClick={() => handleRemove(member.userId, member.displayName)}
+                  >
+                    <UserMinus className="h-4 w-4 text-[var(--accent-coral)]" />
+                  </Button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </CardContent>
+    </Card>
+  );
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight">Team Members</h1>
         <p className="text-sm text-[var(--text-secondary)]">
-          Invite collaborators and manage workspace roles.
+          Manage workspace Owners, Admins, Members, and invitations.
         </p>
       </div>
 
@@ -168,31 +251,62 @@ export function MembersPage() {
         </Card>
       )}
 
-      {canManage && activeWorkspaceId && (
+      {activeWorkspaceId && (
         <Card>
           <CardHeader>
             <CardTitle>Invite a teammate</CardTitle>
             <CardDescription>
-              Invite by their sign-in email. They will see and accept the invitation on their Team
-              Members page.
+              {perms.canInviteWorkspaceMembers
+                ? 'Invite by their sign-in email. They will see and accept the invitation on their Dashboard or Team Members page.'
+                : 'Only Owners and Admins can invite new members to the workspace.'}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit(onInvite)} className="flex flex-col gap-3 sm:flex-row">
               <div className="flex-1">
-                <Input placeholder="colleague@company.com" {...register('email')} />
+                <Input
+                  placeholder="colleague@company.com"
+                  disabled={!perms.canInviteWorkspaceMembers}
+                  title={
+                    perms.canInviteWorkspaceMembers
+                      ? undefined
+                      : 'Only Owners and Admins can invite members.'
+                  }
+                  {...register('email')}
+                />
                 {errors.email && (
                   <p className="mt-1 text-xs text-[var(--accent-coral)]">{errors.email.message}</p>
                 )}
               </div>
               <select
                 {...register('role')}
-                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                disabled={!perms.canInviteWorkspaceMembers}
+                title={
+                  perms.canInviteWorkspaceAdmin
+                    ? 'Select role for invited user'
+                    : 'Admins can invite Members only. Only Owners can invite Admins.'
+                }
+                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <option value="member">Member</option>
-                <option value="admin">Admin</option>
+                <option
+                  value="admin"
+                  disabled={!perms.canInviteWorkspaceAdmin}
+                  title="Only workspace Owners can invite Admins"
+                >
+                  Admin {!perms.canInviteWorkspaceAdmin ? '(Owner only)' : ''}
+                </option>
               </select>
-              <Button type="submit" isLoading={isSubmitting}>
+              <Button
+                type="submit"
+                disabled={!perms.canInviteWorkspaceMembers}
+                title={
+                  perms.canInviteWorkspaceMembers
+                    ? 'Send invitation'
+                    : 'Only Owners and Admins can invite members.'
+                }
+                isLoading={isSubmitting}
+              >
                 <MailPlus className="h-4 w-4" />
                 Send invite
               </Button>
@@ -201,69 +315,13 @@ export function MembersPage() {
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Members ({members.length})</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-y divide-[var(--border-subtle)]">
-          {members.map((member) => {
-            const isSelf = member.userId === firebaseUser?.uid;
-            return (
-              <div
-                key={member.userId}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
-              >
-                <div className="flex items-center gap-3">
-                  <Avatar src={member.photoURL} name={member.displayName} />
-                  <div>
-                    <p className="text-sm font-medium">
-                      {member.displayName}{' '}
-                      {isSelf && (
-                        <span className="text-xs text-[var(--text-muted)]">(You)</span>
-                      )}
-                    </p>
-                    <p className="text-xs text-[var(--text-secondary)]">{member.email}</p>
-                  </div>
-                </div>
+      <div className="space-y-4">
+        {renderGroup('Owners', owners)}
+        {renderGroup('Admins', admins)}
+        {renderGroup('Members', ordinaryMembers)}
+      </div>
 
-                <div className="flex items-center gap-2">
-                  {isOwner && !isSelf ? (
-                    <select
-                      value={member.role}
-                      onChange={(e) =>
-                        handleRoleChange(member.userId, e.target.value as WorkspaceRole)
-                      }
-                      className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs capitalize"
-                    >
-                      <option value="member">Member</option>
-                      <option value="admin">Admin</option>
-                      <option value="owner">Owner</option>
-                    </select>
-                  ) : (
-                    <Badge variant={member.role === 'owner' ? 'primary' : 'neutral'}>
-                      <Shield className="h-3 w-3" />
-                      <span className="capitalize">{member.role}</span>
-                    </Badge>
-                  )}
-
-                  {canManage && !isSelf && member.role !== 'owner' && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title="Remove member"
-                      onClick={() => handleRemove(member.userId, member.displayName)}
-                    >
-                      <UserMinus className="h-4 w-4 text-[var(--accent-coral)]" />
-                    </Button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </CardContent>
-      </Card>
-
-      {canManage && workspaceInvites.length > 0 && (
+      {perms.canInviteWorkspaceMembers && workspaceInvites.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle>Pending workspace invitations ({workspaceInvites.length})</CardTitle>
@@ -280,15 +338,21 @@ export function MembersPage() {
                     Role: {inv.role} • Invited by {inv.invitedByName}
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => handleRevoke(inv.id)}
-                  className="text-[var(--accent-coral)]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Revoke
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Badge variant="neutral">
+                    <Shield className="h-3 w-3" />
+                    Pending
+                  </Badge>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => handleRevoke(inv.id)}
+                    className="text-[var(--accent-coral)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Revoke
+                  </Button>
+                </div>
               </div>
             ))}
           </CardContent>

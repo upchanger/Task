@@ -8,10 +8,11 @@ import {
   deleteWorkspaceById,
   subscribeWorkspace,
   updateWorkspaceDetails,
-  updateWorkspaceTaskPolicy,
   uploadWorkspaceLogo,
 } from '@/services/firestore/workspaceService';
+import { useAuthStore } from '@/stores/authStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { resolvePermissions } from '@/utils/permissions';
 import { getReadableErrorMessage } from '@/utils/errors';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -21,6 +22,7 @@ import type { Workspace } from '@/types/domain';
 
 export function WorkspaceSettingsPage() {
   const navigate = useNavigate();
+  const firebaseUser = useAuthStore((s) => s.firebaseUser);
   const { activeWorkspaceId, getActiveRole } = useWorkspaceStore();
   const [workspace, setWorkspace] = React.useState<Workspace | null>(null);
   const [uploading, setUploading] = React.useState(false);
@@ -28,8 +30,7 @@ export function WorkspaceSettingsPage() {
   const fileRef = React.useRef<HTMLInputElement | null>(null);
 
   const role = getActiveRole();
-  const canEdit = role === 'owner' || role === 'admin';
-  const isOwner = role === 'owner';
+  const perms = resolvePermissions({ userId: firebaseUser?.uid, workspaceRole: role });
 
   const {
     register,
@@ -51,7 +52,7 @@ export function WorkspaceSettingsPage() {
   }, [activeWorkspaceId, reset]);
 
   const onSubmit = async (data: WorkspaceInput) => {
-    if (!activeWorkspaceId || !canEdit) return;
+    if (!activeWorkspaceId || !perms.canEditWorkspaceSettings) return;
     try {
       await updateWorkspaceDetails(activeWorkspaceId, data);
       toast.success('Workspace updated');
@@ -62,7 +63,7 @@ export function WorkspaceSettingsPage() {
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !activeWorkspaceId) return;
+    if (!file || !activeWorkspaceId || !perms.canEditWorkspaceSettings) return;
     setUploading(true);
     try {
       await uploadWorkspaceLogo(activeWorkspaceId, file);
@@ -76,7 +77,7 @@ export function WorkspaceSettingsPage() {
   };
 
   const handleDelete = async () => {
-    if (!activeWorkspaceId || !workspace) return;
+    if (!activeWorkspaceId || !workspace || !perms.canDeleteWorkspace) return;
     if (!window.confirm(`Delete "${workspace.name}" and all its projects and tasks permanently?`)) {
       return;
     }
@@ -100,19 +101,25 @@ export function WorkspaceSettingsPage() {
     );
   }
 
+  const ownerOnlyTooltip = 'Only the workspace Owner can modify workspace settings.';
+
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight">Workspace Settings</h1>
         <p className="text-sm text-[var(--text-secondary)]">
-          Configure {workspace.name} details and permissions.
+          Configure {workspace.name} details and lifecycle.
         </p>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle>General</CardTitle>
-          <CardDescription>Workspace name, logo, and overview.</CardDescription>
+          <CardDescription>
+            {perms.canEditWorkspaceSettings
+              ? 'Update workspace name, logo, and description.'
+              : 'Read-only view. Only the workspace Owner can modify settings.'}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="flex items-center gap-4">
@@ -127,27 +134,27 @@ export function WorkspaceSettingsPage() {
                 workspace.name.slice(0, 2).toUpperCase()
               )}
             </div>
-            {canEdit && (
-              <div>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleLogoUpload}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  isLoading={uploading}
-                  onClick={() => fileRef.current?.click()}
-                >
-                  <Camera className="h-3.5 w-3.5" />
-                  Upload logo
-                </Button>
-              </div>
-            )}
+            <div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleLogoUpload}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!perms.canEditWorkspaceSettings}
+                title={perms.canEditWorkspaceSettings ? 'Upload workspace logo' : ownerOnlyTooltip}
+                isLoading={uploading}
+                onClick={() => fileRef.current?.click()}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                Upload logo
+              </Button>
+            </div>
           </div>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -155,7 +162,11 @@ export function WorkspaceSettingsPage() {
               <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
                 Workspace name
               </label>
-              <Input disabled={!canEdit} {...register('name')} />
+              <Input
+                disabled={!perms.canEditWorkspaceSettings}
+                title={perms.canEditWorkspaceSettings ? undefined : ownerOnlyTooltip}
+                {...register('name')}
+              />
               {errors.name && (
                 <p className="mt-1 text-xs text-[var(--accent-coral)]">{errors.name.message}</p>
               )}
@@ -165,69 +176,49 @@ export function WorkspaceSettingsPage() {
               <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
                 Description
               </label>
-              <Textarea disabled={!canEdit} {...register('description')} />
+              <Textarea
+                disabled={!perms.canEditWorkspaceSettings}
+                title={perms.canEditWorkspaceSettings ? undefined : ownerOnlyTooltip}
+                {...register('description')}
+              />
             </div>
 
-            {canEdit && (
-              <Button type="submit" isLoading={isSubmitting}>
-                Save changes
-              </Button>
-            )}
+            <Button
+              type="submit"
+              disabled={!perms.canEditWorkspaceSettings}
+              title={perms.canEditWorkspaceSettings ? 'Save workspace changes' : ownerOnlyTooltip}
+              isLoading={isSubmitting}
+            >
+              Save changes
+            </Button>
           </form>
         </CardContent>
       </Card>
 
-      {isOwner && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Task permissions</CardTitle>
-            <CardDescription>Control who can assign or reassign tasks in this workspace.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <div>
-                <p className="text-sm font-medium text-[var(--text-primary)]">
-                  Only workspace owner can create & assign tasks
-                </p>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  When enabled, only the workspace owner can create new tasks or change task
-                  assignees.
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                checked={Boolean(workspace.onlyOwnerCanAssign)}
-                onChange={async (e) => {
-                  try {
-                    await updateWorkspaceTaskPolicy(activeWorkspaceId, e.target.checked);
-                    toast.success('Task assignment policy updated');
-                  } catch (err) {
-                    toast.error('Update failed', getReadableErrorMessage(err));
-                  }
-                }}
-                className="h-4 w-4 accent-[var(--accent-primary)]"
-              />
-            </label>
-          </CardContent>
-        </Card>
-      )}
-
-      {isOwner && (
-        <Card className="border-[var(--accent-coral)]/40">
-          <CardHeader>
-            <CardTitle className="text-[var(--accent-coral)]">Danger zone</CardTitle>
-            <CardDescription>
-              Deleting a workspace permanently removes all projects, tasks, and comments.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button variant="destructive" isLoading={deleting} onClick={handleDelete}>
-              <Trash2 className="h-4 w-4" />
-              Delete workspace
-            </Button>
-          </CardContent>
-        </Card>
-      )}
+      <Card className="border-[var(--accent-coral)]/40">
+        <CardHeader>
+          <CardTitle className="text-[var(--accent-coral)]">Danger zone</CardTitle>
+          <CardDescription>
+            Deleting a workspace permanently removes all projects, tasks, and comments.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            variant="destructive"
+            disabled={!perms.canDeleteWorkspace}
+            title={
+              perms.canDeleteWorkspace
+                ? 'Permanently delete this workspace'
+                : 'Only the workspace Owner can delete this workspace.'
+            }
+            isLoading={deleting}
+            onClick={handleDelete}
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete workspace
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }

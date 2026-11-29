@@ -94,7 +94,7 @@ export function CreateProjectDialog({ open, onClose, onCreated }: Props) {
               {...register('visibility')}
               className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm"
             >
-              <option value="workspace">Workspace</option>
+              <option value="workspace">Public (all workspace members)</option>
               <option value="private">Private (invited only)</option>
             </select>
           </div>

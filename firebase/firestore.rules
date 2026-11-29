@@ -26,10 +26,6 @@ service cloud.firestore {
       return isWorkspaceMember(workspaceId) && workspaceRole(workspaceId) in roles;
     }
 
-    function onlyOwnerCanAssign(workspaceId) {
-      return get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.get('onlyOwnerCanAssign', false) == true;
-    }
-
     function projectPath(workspaceId, projectId) {
       return /databases/$(database)/documents/workspaces/$(workspaceId)/projects/$(projectId);
     }
@@ -43,6 +39,18 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/workspaces/$(workspaceId)/projects/$(projectId)/members/$(request.auth.uid)).data.role;
     }
 
+    function isProjectLead(workspaceId, projectId) {
+      return isWorkspaceMember(workspaceId)
+        && isProjectMember(workspaceId, projectId)
+        && projectRole(workspaceId, projectId) == 'lead';
+    }
+
+    function isProjectTeamMember(workspaceId, projectId) {
+      return isWorkspaceMember(workspaceId)
+        && isProjectMember(workspaceId, projectId)
+        && projectRole(workspaceId, projectId) in ['team_member', 'editor'];
+    }
+
     function canAccessProject(workspaceId, projectId) {
       let project = get(projectPath(workspaceId, projectId)).data;
       return hasWorkspaceRole(workspaceId, ['owner', 'admin'])
@@ -50,12 +58,14 @@ service cloud.firestore {
             && (project.visibility == 'workspace' || isProjectMember(workspaceId, projectId)));
     }
 
-    function canEditProjectTasks(workspaceId, projectId) {
-      let project = get(projectPath(workspaceId, projectId)).data;
+    function isProjectAdminOrLead(workspaceId, projectId) {
       return hasWorkspaceRole(workspaceId, ['owner', 'admin'])
-        || (isWorkspaceMember(workspaceId)
-            && ((project.visibility == 'workspace' && !isProjectMember(workspaceId, projectId))
-                || (isProjectMember(workspaceId, projectId) && projectRole(workspaceId, projectId) in ['lead', 'editor'])));
+        || isProjectLead(workspaceId, projectId);
+    }
+
+    function canCommentOnProject(workspaceId, projectId) {
+      return isProjectAdminOrLead(workspaceId, projectId)
+        || isProjectTeamMember(workspaceId, projectId);
     }
 
     // Collection group rules for memberships, invitations, and cross-project tasks
@@ -88,10 +98,14 @@ service cloud.firestore {
 
       match /notifications/{notificationId} {
         allow read: if isOwner(userId);
+        allow create: if isSignedIn()
+          && request.resource.data.workspaceId is string
+          && hasWorkspaceRole(request.resource.data.workspaceId, ['owner', 'admin', 'member'])
+          && request.resource.data.actorId == request.auth.uid;
         allow update: if isOwner(userId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
           && request.resource.data.read is bool;
-        allow create, delete: if false;
+        allow delete: if false;
       }
 
       match /devices/{deviceId} {
@@ -107,14 +121,13 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 60;
-      allow update: if hasWorkspaceRole(workspaceId, ['owner', 'admin'])
+      allow update: if hasWorkspaceRole(workspaceId, ['owner'])
         && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if hasWorkspaceRole(workspaceId, ['owner']);
 
       match /members/{userId} {
         allow read: if isWorkspaceMember(workspaceId) || isOwner(userId);
-        // Allow initial owner self-creation OR accepting a valid pending invitation with matching email & role
         allow create: if isOwner(userId)
           && request.resource.data.userId == userId
           && request.resource.data.workspaceId == workspaceId
@@ -128,7 +141,6 @@ service cloud.firestore {
               && request.resource.data.role == get(/databases/$(database)/documents/workspaces/$(workspaceId)/invitations/$(request.resource.data.invitationId)).data.role)
           );
         allow update: if hasWorkspaceRole(workspaceId, ['owner'])
-          && userId != request.auth.uid
           && request.resource.data.userId == resource.data.userId
           && request.resource.data.workspaceId == resource.data.workspaceId
           && request.resource.data.role in ['owner', 'admin', 'member'];
@@ -140,11 +152,11 @@ service cloud.firestore {
       match /invitations/{invitationId} {
         allow read: if hasWorkspaceRole(workspaceId, ['owner', 'admin'])
           || (isSignedIn() && request.auth.token.email is string && resource.data.email == request.auth.token.email.lower());
-        allow create: if hasWorkspaceRole(workspaceId, ['owner', 'admin'])
+        allow create: if (hasWorkspaceRole(workspaceId, ['owner']) && request.resource.data.role in ['admin', 'member'])
+          || (hasWorkspaceRole(workspaceId, ['admin']) && request.resource.data.role == 'member')
           && request.resource.data.workspaceId == workspaceId
           && request.resource.data.invitedBy == request.auth.uid
           && request.resource.data.status == 'pending'
-          && request.resource.data.role in ['admin', 'member']
           && request.resource.data.email is string;
         allow update: if (hasWorkspaceRole(workspaceId, ['owner', 'admin']) && request.resource.data.status == 'revoked')
           || (isSignedIn()
@@ -167,8 +179,11 @@ service cloud.firestore {
           && request.resource.data.name is string
           && request.resource.data.name.size() >= 2
           && request.resource.data.name.size() <= 80;
-        allow update: if (hasWorkspaceRole(workspaceId, ['owner', 'admin'])
-            || (isProjectMember(workspaceId, projectId) && projectRole(workspaceId, projectId) == 'lead'))
+        allow update: if (
+            hasWorkspaceRole(workspaceId, ['owner', 'admin'])
+            || (isProjectLead(workspaceId, projectId)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt']))
+          )
           && request.resource.data.workspaceId == resource.data.workspaceId
           && request.resource.data.createdBy == resource.data.createdBy
           && request.resource.data.createdAt == resource.data.createdAt
@@ -178,52 +193,55 @@ service cloud.firestore {
 
         match /members/{userId} {
           allow read: if canAccessProject(workspaceId, projectId);
-          allow write: if hasWorkspaceRole(workspaceId, ['owner', 'admin'])
-            || (isProjectMember(workspaceId, projectId) && projectRole(workspaceId, projectId) == 'lead');
+          allow create, update: if (hasWorkspaceRole(workspaceId, ['owner', 'admin'])
+              && request.resource.data.role in ['lead', 'team_member', 'viewer', 'editor'])
+            || (isProjectLead(workspaceId, projectId)
+              && (!exists(/databases/$(database)/documents/workspaces/$(workspaceId)/projects/$(projectId)/members/$(userId))
+                  || resource.data.role != 'lead')
+              && request.resource.data.role in ['team_member', 'viewer']);
+          allow delete: if hasWorkspaceRole(workspaceId, ['owner', 'admin'])
+            || (isProjectLead(workspaceId, projectId) && resource.data.role in ['team_member', 'viewer', 'editor']);
         }
 
         match /tasks/{taskId} {
           allow read: if canAccessProject(workspaceId, projectId);
-          allow create: if canEditProjectTasks(workspaceId, projectId)
+          allow create: if isProjectAdminOrLead(workspaceId, projectId)
             && request.resource.data.workspaceId == workspaceId
             && request.resource.data.projectId == projectId
             && request.resource.data.createdBy == request.auth.uid
             && request.resource.data.title is string
             && request.resource.data.title.size() >= 1
             && request.resource.data.title.size() <= 160
-            && request.resource.data.priority in ['low', 'medium', 'high', 'urgent']
-            && (!onlyOwnerCanAssign(workspaceId)
-                || hasWorkspaceRole(workspaceId, ['owner']));
-          allow update: if canEditProjectTasks(workspaceId, projectId)
+            && request.resource.data.priority in ['low', 'medium', 'high', 'urgent'];
+          allow update: if (
+              isProjectAdminOrLead(workspaceId, projectId)
+              || (isProjectTeamMember(workspaceId, projectId)
+                  && request.auth.uid in resource.data.assigneeIds
+                  && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                    'description', 'status', 'dueDate', 'priority',
+                    'subtasks', 'attachments', 'order', 'completedAt', 'updatedAt'
+                  ]))
+            )
             && request.resource.data.workspaceId == resource.data.workspaceId
             && request.resource.data.projectId == resource.data.projectId
             && request.resource.data.createdBy == resource.data.createdBy
             && request.resource.data.createdAt == resource.data.createdAt
-            && request.resource.data.priority in ['low', 'medium', 'high', 'urgent']
-            && (!onlyOwnerCanAssign(workspaceId)
-                || hasWorkspaceRole(workspaceId, ['owner'])
-                || (request.resource.data.assigneeIds == resource.data.assigneeIds
-                    && request.resource.data.assigneeSummaries == resource.data.assigneeSummaries))
-            && ((request.resource.data.status == resource.data.status
-                    && request.resource.data.order == resource.data.order)
-                || hasWorkspaceRole(workspaceId, ['owner'])
-                || request.auth.uid in resource.data.assigneeIds);
-          allow delete: if hasWorkspaceRole(workspaceId, ['owner', 'admin'])
-            || (isProjectMember(workspaceId, projectId) && projectRole(workspaceId, projectId) == 'lead')
-            || (canEditProjectTasks(workspaceId, projectId) && resource.data.createdBy == request.auth.uid);
+            && request.resource.data.priority in ['low', 'medium', 'high', 'urgent'];
+          allow delete: if isProjectAdminOrLead(workspaceId, projectId);
 
           match /comments/{commentId} {
             allow read: if canAccessProject(workspaceId, projectId);
-            allow create: if canAccessProject(workspaceId, projectId)
+            allow create: if canCommentOnProject(workspaceId, projectId)
               && request.resource.data.userId == request.auth.uid
               && request.resource.data.message is string
               && request.resource.data.message.size() >= 1
               && request.resource.data.message.size() <= 4000;
             allow update: if isOwner(resource.data.userId)
+              && canCommentOnProject(workspaceId, projectId)
               && request.resource.data.userId == resource.data.userId
               && request.resource.data.createdAt == resource.data.createdAt;
             allow delete: if isOwner(resource.data.userId)
-              || hasWorkspaceRole(workspaceId, ['owner', 'admin']);
+              || isProjectAdminOrLead(workspaceId, projectId);
           }
 
           match /activity/{activityId} {
