@@ -31,6 +31,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { Input, Textarea } from '@/components/ui/Input';
 import { KanbanBoard } from '@/features/tasks/KanbanBoard';
 import { CreateTaskDialog } from '@/features/tasks/CreateTaskDialog';
 import { TaskDetailDrawer } from '@/features/tasks/TaskDetailDrawer';
@@ -60,6 +61,8 @@ export function ProjectDetailPage() {
   const [selectedNewMemberId, setSelectedNewMemberId] = React.useState('');
   const [selectedNewMemberRole, setSelectedNewMemberRole] =
     React.useState<ProjectRole>('team_member');
+  const [descDraft, setDescDraft] = React.useState('');
+  const [savingOverview, setSavingOverview] = React.useState(false);
   const [view, setView] = React.useState<'board' | 'list' | 'overview'>('board');
   const [priorityFilter, setPriorityFilter] = React.useState<TaskPriority | 'all'>('all');
   const [assigneeFilter, setAssigneeFilter] = React.useState<string>('all');
@@ -79,7 +82,10 @@ export function ProjectDetailPage() {
 
   React.useEffect(() => {
     if (!activeWorkspaceId || !projectId) return;
-    const u1 = subscribeProject(activeWorkspaceId, projectId, setProject);
+    const u1 = subscribeProject(activeWorkspaceId, projectId, (p) => {
+      setProject(p);
+      if (p) setDescDraft(p.description ?? '');
+    });
     const u2 = subscribeProjectTasks(activeWorkspaceId, projectId, setTasks);
     const u3 = subscribeWorkspaceMembers(activeWorkspaceId, setMembers);
     const u4 = subscribeProjectMembers(activeWorkspaceId, projectId, setProjectMembers);
@@ -493,6 +499,70 @@ export function ProjectDetailPage() {
                       <span className="text-xs font-medium">
                         {project.visibility === 'workspace' ? 'Public' : 'Private'}
                       </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Due date</span>
+                    {perms.canEditProjectSettings ? (
+                      <Input
+                        type="date"
+                        value={project.deadline ? format(project.deadline.toDate(), 'yyyy-MM-dd') : ''}
+                        onChange={async (e) => {
+                          try {
+                            await updateProject(activeWorkspaceId, project.id, {
+                              deadline: e.target.value || null,
+                            });
+                            toast.success('Project due date updated');
+                          } catch (err) {
+                            toast.error('Update failed', getReadableErrorMessage(err));
+                          }
+                        }}
+                        className="h-7 w-auto text-xs"
+                      />
+                    ) : (
+                      <span className="text-xs font-medium">
+                        {project.deadline
+                          ? format(project.deadline.toDate(), 'MMM d, yyyy')
+                          : 'No due date'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 pt-1">
+                    <span className="block text-[var(--text-secondary)]">Description</span>
+                    {perms.canEditProjectSettings ? (
+                      <div className="space-y-2">
+                        <Textarea
+                          value={descDraft}
+                          onChange={(e) => setDescDraft(e.target.value)}
+                          placeholder="Add project goals, scope, or notes..."
+                          className="min-h-[76px] text-xs"
+                        />
+                        {descDraft.trim() !== (project.description ?? '').trim() && (
+                          <Button
+                            size="sm"
+                            isLoading={savingOverview}
+                            onClick={async () => {
+                              setSavingOverview(true);
+                              try {
+                                await updateProject(activeWorkspaceId, project.id, {
+                                  description: descDraft,
+                                });
+                                toast.success('Project description updated');
+                              } catch (err) {
+                                toast.error('Update failed', getReadableErrorMessage(err));
+                              } finally {
+                                setSavingOverview(false);
+                              }
+                            }}
+                          >
+                            Save description
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap">
+                        {project.description || 'No description provided.'}
+                      </p>
                     )}
                   </div>
                   {(perms.canEditProjectSettings || perms.canDeleteProject) && (
