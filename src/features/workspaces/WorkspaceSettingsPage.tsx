@@ -101,8 +101,6 @@ export function WorkspaceSettingsPage() {
     );
   }
 
-  const ownerOnlyTooltip = 'Only the workspace Owner can modify workspace settings.';
-
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
@@ -118,7 +116,7 @@ export function WorkspaceSettingsPage() {
           <CardDescription>
             {perms.canEditWorkspaceSettings
               ? 'Update workspace name, logo, and description.'
-              : 'Read-only view. Only the workspace Owner can modify settings.'}
+              : 'Workspace overview.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -134,91 +132,85 @@ export function WorkspaceSettingsPage() {
                 workspace.name.slice(0, 2).toUpperCase()
               )}
             </div>
-            <div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleLogoUpload}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!perms.canEditWorkspaceSettings}
-                title={perms.canEditWorkspaceSettings ? 'Upload workspace logo' : ownerOnlyTooltip}
-                isLoading={uploading}
-                onClick={() => fileRef.current?.click()}
-              >
-                <Camera className="h-3.5 w-3.5" />
-                Upload logo
-              </Button>
-            </div>
+            {perms.canEditWorkspaceSettings && (
+              <div>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleLogoUpload}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  isLoading={uploading}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Upload logo
+                </Button>
+              </div>
+            )}
           </div>
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-                Workspace name
-              </label>
-              <Input
-                disabled={!perms.canEditWorkspaceSettings}
-                title={perms.canEditWorkspaceSettings ? undefined : ownerOnlyTooltip}
-                {...register('name')}
-              />
-              {errors.name && (
-                <p className="mt-1 text-xs text-[var(--accent-coral)]">{errors.name.message}</p>
-              )}
-            </div>
+          {perms.canEditWorkspaceSettings ? (
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                  Workspace name
+                </label>
+                <Input {...register('name')} />
+                {errors.name && (
+                  <p className="mt-1 text-xs text-[var(--accent-coral)]">{errors.name.message}</p>
+                )}
+              </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-                Description
-              </label>
-              <Textarea
-                disabled={!perms.canEditWorkspaceSettings}
-                title={perms.canEditWorkspaceSettings ? undefined : ownerOnlyTooltip}
-                {...register('description')}
-              />
-            </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+                  Description
+                </label>
+                <Textarea {...register('description')} />
+              </div>
 
-            <Button
-              type="submit"
-              disabled={!perms.canEditWorkspaceSettings}
-              title={perms.canEditWorkspaceSettings ? 'Save workspace changes' : ownerOnlyTooltip}
-              isLoading={isSubmitting}
-            >
-              Save changes
+              <Button type="submit" isLoading={isSubmitting}>
+                Save changes
+              </Button>
+            </form>
+          ) : (
+            <div className="space-y-3 text-sm">
+              <div>
+                <p className="text-xs font-medium text-[var(--text-muted)]">Workspace name</p>
+                <p className="mt-0.5 font-medium">{workspace.name}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-[var(--text-muted)]">Description</p>
+                <p className="mt-0.5 text-[var(--text-secondary)]">
+                  {workspace.description || 'No description provided.'}
+                </p>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {perms.canDeleteWorkspace && (
+        <Card className="border-[var(--accent-coral)]/40">
+          <CardHeader>
+            <CardTitle className="text-[var(--accent-coral)]">Danger zone</CardTitle>
+            <CardDescription>
+              Deleting a workspace permanently removes all projects, tasks, and comments.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="destructive" isLoading={deleting} onClick={handleDelete}>
+              <Trash2 className="h-4 w-4" />
+              Delete workspace
             </Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card className="border-[var(--accent-coral)]/40">
-        <CardHeader>
-          <CardTitle className="text-[var(--accent-coral)]">Danger zone</CardTitle>
-          <CardDescription>
-            Deleting a workspace permanently removes all projects, tasks, and comments.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button
-            variant="destructive"
-            disabled={!perms.canDeleteWorkspace}
-            title={
-              perms.canDeleteWorkspace
-                ? 'Permanently delete this workspace'
-                : 'Only the workspace Owner can delete this workspace.'
-            }
-            isLoading={deleting}
-            onClick={handleDelete}
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete workspace
-          </Button>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

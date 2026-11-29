@@ -85,11 +85,6 @@ function TaskDetailDrawerBody({
   const canDelete = perms.canDeleteTask;
   const canComment = perms.canComment;
 
-  const editTooltip =
-    perms.effectiveProjectRole === 'viewer'
-      ? 'Viewers have read-only access.'
-      : 'Team Members can only edit tasks assigned to them.';
-
   React.useEffect(() => {
     const unsubComments = subscribeTaskComments(
       task.workspaceId,
@@ -237,20 +232,17 @@ function TaskDetailDrawerBody({
             <Badge variant="neutral">{task.projectName}</Badge>
           </div>
           <div className="flex items-center gap-1">
-            <Button
-              size="icon"
-              variant="ghost"
-              disabled={!canDelete}
-              title={
-                canDelete
-                  ? 'Delete task'
-                  : 'Only Owners, Admins, or Project Leads can delete tasks.'
-              }
-              onClick={handleDeleteTask}
-              className="text-[var(--accent-coral)]"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
+            {canDelete && (
+              <Button
+                size="icon"
+                variant="ghost"
+                title="Delete task"
+                onClick={handleDeleteTask}
+                className="text-[var(--accent-coral)]"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
             <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close panel">
               <X className="h-4 w-4" />
             </Button>
@@ -260,27 +252,32 @@ function TaskDetailDrawerBody({
         <div className="flex-1 space-y-6 overflow-y-auto p-5">
           {/* Title & Description */}
           <div className="space-y-3">
-            <Input
-              value={title}
-              disabled={!canEditTitle}
-              title={
-                canEditTitle
-                  ? undefined
-                  : 'Only Owners, Admins, or Project Leads can rename tasks.'
-              }
-              onChange={(e) => setTitle(e.target.value)}
-              onBlur={handleSaveText}
-              className="border-transparent px-0 font-display text-lg font-bold focus-visible:border-[var(--border-subtle)] focus-visible:px-2 disabled:opacity-100"
-            />
-            <Textarea
-              value={description}
-              disabled={!canEditTask}
-              title={canEditTask ? undefined : editTooltip}
-              onChange={(e) => setDescription(e.target.value)}
-              onBlur={handleSaveText}
-              placeholder="Add a detailed description..."
-              className="min-h-[76px]"
-            />
+            {canEditTitle ? (
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                onBlur={handleSaveText}
+                className="border-transparent px-0 font-display text-lg font-bold focus-visible:border-[var(--border-subtle)] focus-visible:px-2"
+              />
+            ) : (
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                {task.title}
+              </h2>
+            )}
+
+            {canEditTask ? (
+              <Textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                onBlur={handleSaveText}
+                placeholder="Add a detailed description..."
+                className="min-h-[76px]"
+              />
+            ) : (
+              <p className="text-sm text-[var(--text-secondary)] whitespace-pre-wrap">
+                {task.description || 'No description provided.'}
+              </p>
+            )}
           </div>
 
           {/* Metadata grid */}
@@ -289,102 +286,115 @@ function TaskDetailDrawerBody({
               <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
                 Status
               </label>
-              <select
-                value={task.status}
-                disabled={!canEditTask}
-                title={canEditTask ? undefined : editTooltip}
-                onChange={(e) =>
-                  patchTask({
-                    status: e.target.value,
-                    completedAt: e.target.value === 'completed' ? serverTimestamp() : null,
-                  })
-                }
-                className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {statuses.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+              {canEditTask ? (
+                <select
+                  value={task.status}
+                  onChange={(e) =>
+                    patchTask({
+                      status: e.target.value,
+                      completedAt: e.target.value === 'completed' ? serverTimestamp() : null,
+                    })
+                  }
+                  className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium"
+                >
+                  {statuses.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-xs font-medium text-[var(--text-primary)]">
+                  {statuses.find((s) => s.id === task.status)?.label ?? task.status}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
                 Priority
               </label>
-              <select
-                value={task.priority}
-                disabled={!canEditTask}
-                title={canEditTask ? undefined : editTooltip}
-                onChange={(e) => patchTask({ priority: e.target.value as TaskPriority })}
-                className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium capitalize disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
+              {canEditTask ? (
+                <select
+                  value={task.priority}
+                  onChange={(e) => patchTask({ priority: e.target.value as TaskPriority })}
+                  className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium capitalize"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              ) : (
+                <p className="text-xs font-medium capitalize text-[var(--text-primary)]">
+                  {task.priority}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">
                 Due date
               </label>
-              <Input
-                type="date"
-                value={dueDateValue}
-                disabled={!canEditTask}
-                title={canEditTask ? undefined : editTooltip}
-                onChange={(e) =>
-                  patchTask({
-                    dueDate: e.target.value ? Timestamp.fromDate(new Date(e.target.value)) : null,
-                    reminderSent: false,
-                  })
-                }
-                className="h-8 text-xs"
-              />
+              {canEditTask ? (
+                <Input
+                  type="date"
+                  value={dueDateValue}
+                  onChange={(e) =>
+                    patchTask({
+                      dueDate: e.target.value ? Timestamp.fromDate(new Date(e.target.value)) : null,
+                      reminderSent: false,
+                    })
+                  }
+                  className="h-8 text-xs"
+                />
+              ) : (
+                <p className="text-xs font-medium text-[var(--text-primary)]">
+                  {task.dueDate ? format(task.dueDate.toDate(), 'MMM d, yyyy') : 'No due date'}
+                </p>
+              )}
             </div>
           </div>
 
           {/* Assignees */}
           <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs font-semibold text-[var(--text-secondary)]">Assignees</p>
-              {!canAssign && (
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Only Lead / Admin / Owner can assign
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {members.map((m) => {
-                const assigned = task.assigneeIds.includes(m.userId);
-                return (
-                  <button
-                    key={m.userId}
-                    type="button"
-                    disabled={!canAssign}
-                    title={
-                      canAssign
-                        ? `Toggle assignment for ${m.displayName}`
-                        : 'Only Owners, Admins, or Project Leads can change task assignees.'
-                    }
-                    onClick={() => handleToggleAssignee(m)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
-                      canAssign ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
-                    } ${
-                      assigned
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] font-medium'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]'
-                    }`}
+            <p className="mb-2 text-xs font-semibold text-[var(--text-secondary)]">Assignees</p>
+            {canAssign ? (
+              <div className="flex flex-wrap gap-1.5">
+                {members.map((m) => {
+                  const assigned = task.assigneeIds.includes(m.userId);
+                  return (
+                    <button
+                      key={m.userId}
+                      type="button"
+                      onClick={() => handleToggleAssignee(m)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors cursor-pointer ${
+                        assigned
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] font-medium'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]'
+                      }`}
+                    >
+                      <Avatar src={m.photoURL} name={m.displayName} size="xs" />
+                      {m.displayName}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : task.assigneeSummaries.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">Unassigned</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {task.assigneeSummaries.map((a) => (
+                  <span
+                    key={a.uid}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs"
                   >
-                    <Avatar src={m.photoURL} name={m.displayName} size="xs" />
-                    {m.displayName}
-                  </button>
-                );
-              })}
-            </div>
+                    <Avatar src={a.photoURL} name={a.displayName} size="xs" />
+                    {a.displayName}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Subtasks */}
@@ -401,9 +411,8 @@ function TaskDetailDrawerBody({
                   <button
                     type="button"
                     disabled={!canEditTask}
-                    title={canEditTask ? undefined : editTooltip}
                     onClick={() => handleToggleSubtask(sub.id)}
-                    className="flex flex-1 items-center gap-2 text-left text-sm disabled:cursor-not-allowed cursor-pointer"
+                    className="flex flex-1 items-center gap-2 text-left text-sm disabled:cursor-default cursor-pointer"
                   >
                     {sub.completed ? (
                       <CheckSquare className="h-4 w-4 shrink-0 text-[var(--accent-sage)]" />
@@ -416,38 +425,33 @@ function TaskDetailDrawerBody({
                       {sub.title}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={!canEditTask}
-                    title={canEditTask ? 'Remove subtask' : editTooltip}
-                    onClick={() => handleRemoveSubtask(sub.id)}
-                    className="text-[var(--text-muted)] hover:text-[var(--accent-coral)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+                  {canEditTask && (
+                    <button
+                      type="button"
+                      title="Remove subtask"
+                      onClick={() => handleRemoveSubtask(sub.id)}
+                      className="text-[var(--text-muted)] hover:text-[var(--accent-coral)] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
-            <form onSubmit={handleAddSubtask} className="mt-2 flex gap-2">
-              <Input
-                value={newSubtask}
-                disabled={!canEditTask}
-                title={canEditTask ? undefined : editTooltip}
-                onChange={(e) => setNewSubtask(e.target.value)}
-                placeholder="Add a subtask..."
-                className="h-8 text-xs"
-              />
-              <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                disabled={!canEditTask}
-                title={canEditTask ? 'Add subtask' : editTooltip}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add
-              </Button>
-            </form>
+            {canEditTask && (
+              <form onSubmit={handleAddSubtask} className="mt-2 flex gap-2">
+                <Input
+                  value={newSubtask}
+                  onChange={(e) => setNewSubtask(e.target.value)}
+                  placeholder="Add a subtask..."
+                  className="h-8 text-xs"
+                />
+                <Button type="submit" size="sm" variant="outline">
+                  <Plus className="h-3.5 w-3.5" />
+                  Add
+                </Button>
+              </form>
+            )}
           </div>
 
           {/* Attachments */}
@@ -456,19 +460,21 @@ function TaskDetailDrawerBody({
               <p className="text-xs font-semibold text-[var(--text-secondary)]">
                 Attachments ({task.attachments.length})
               </p>
-              <input ref={fileRef} type="file" className="hidden" onChange={handleFileUpload} />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!canEditTask}
-                title={canEditTask ? 'Attach file' : editTooltip}
-                isLoading={uploading}
-                onClick={() => fileRef.current?.click()}
-              >
-                <Paperclip className="h-3.5 w-3.5" />
-                Attach file
-              </Button>
+              {canEditTask && (
+                <>
+                  <input ref={fileRef} type="file" className="hidden" onChange={handleFileUpload} />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    isLoading={uploading}
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    <Paperclip className="h-3.5 w-3.5" />
+                    Attach file
+                  </Button>
+                </>
+              )}
             </div>
             {task.attachments.length > 0 && (
               <div className="space-y-1.5">
@@ -523,28 +529,19 @@ function TaskDetailDrawerBody({
 
             {activeTab === 'comments' ? (
               <div className="space-y-3">
-                <form onSubmit={handleSendComment} className="flex gap-2">
-                  <Input
-                    value={commentText}
-                    disabled={!canComment}
-                    title={canComment ? undefined : 'Viewers have read-only access.'}
-                    onChange={(e) => setCommentText(e.target.value)}
-                    placeholder={
-                      canComment
-                        ? 'Write a comment... (use @Name to mention)'
-                        : 'Viewers have read-only access'
-                    }
-                    className="text-sm"
-                  />
-                  <Button
-                    type="submit"
-                    size="icon"
-                    disabled={!canComment}
-                    title={canComment ? 'Send comment' : 'Viewers have read-only access.'}
-                  >
-                    <Send className="h-4 w-4" />
-                  </Button>
-                </form>
+                {canComment && (
+                  <form onSubmit={handleSendComment} className="flex gap-2">
+                    <Input
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder="Write a comment... (use @Name to mention)"
+                      className="text-sm"
+                    />
+                    <Button type="submit" size="icon">
+                      <Send className="h-4 w-4" />
+                    </Button>
+                  </form>
+                )}
 
                 <div className="space-y-3">
                   {comments.map((c) => (

@@ -81,16 +81,8 @@ export function ProjectsPage({ projects }: Props) {
             <Archive className="h-3.5 w-3.5" />
             {showArchived ? 'Show active' : 'Archived'}
           </Button>
-          {activeWorkspaceId && (
-            <Button
-              disabled={!canManage}
-              title={
-                canManage
-                  ? 'Create a new project'
-                  : 'Only Workspace Owners and Admins can create projects.'
-              }
-              onClick={() => setCreateOpen(true)}
-            >
+          {canManage && activeWorkspaceId && (
+            <Button onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" />
               New project
             </Button>
@@ -180,19 +172,15 @@ export function ProjectsPage({ projects }: Props) {
                             ? format(project.deadline.toDate(), 'MMM d, yyyy')
                             : 'No deadline'}
                         </span>
-                        <button
-                          type="button"
-                          disabled={!canManage}
-                          title={
-                            canManage
-                              ? undefined
-                              : 'Only Workspace Owners and Admins can archive or restore projects.'
-                          }
-                          onClick={(e) => canManage && handleToggleArchive(e, project)}
-                          className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-                        >
-                          {project.status === 'archived' ? 'Restore' : 'Archive'}
-                        </button>
+                        {canManage && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleArchive(e, project)}
+                            className="font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            {project.status === 'archived' ? 'Restore' : 'Archive'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </CardContent>

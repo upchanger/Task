@@ -144,16 +144,6 @@ export function MembersPage() {
               member.userId,
             );
             const isLastOwner = member.role === 'owner' && owners.length <= 1;
-            const removeTooltip = isLastOwner
-              ? 'The last remaining Owner cannot be removed without transferring ownership first.'
-              : !canRemove
-                ? 'Insufficient permissions to remove this user.'
-                : `Remove ${member.displayName}`;
-            const roleTooltip = isLastOwner
-              ? 'Transfer ownership before downgrading the last remaining Owner.'
-              : !perms.canChangeWorkspaceRoles
-                ? 'Only workspace Owners can change workspace roles.'
-                : 'Change workspace role';
 
             return (
               <div
@@ -172,29 +162,35 @@ export function MembersPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <select
-                    value={member.role}
-                    disabled={!perms.canChangeWorkspaceRoles || isLastOwner}
-                    title={roleTooltip}
-                    onChange={(e) =>
-                      handleRoleChange(member.userId, e.target.value as WorkspaceRole)
-                    }
-                    className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs capitalize disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <option value="member">Member</option>
-                    <option value="admin">Admin</option>
-                    <option value="owner">Owner</option>
-                  </select>
+                  {perms.canChangeWorkspaceRoles && !isLastOwner ? (
+                    <select
+                      value={member.role}
+                      onChange={(e) =>
+                        handleRoleChange(member.userId, e.target.value as WorkspaceRole)
+                      }
+                      className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs capitalize"
+                    >
+                      <option value="member">Member</option>
+                      <option value="admin">Admin</option>
+                      <option value="owner">Owner</option>
+                    </select>
+                  ) : (
+                    <Badge variant={member.role === 'owner' ? 'primary' : 'neutral'}>
+                      <Shield className="h-3 w-3" />
+                      <span className="capitalize">{member.role}</span>
+                    </Badge>
+                  )}
 
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    disabled={!canRemove}
-                    title={removeTooltip}
-                    onClick={() => handleRemove(member.userId, member.displayName)}
-                  >
-                    <UserMinus className="h-4 w-4 text-[var(--accent-coral)]" />
-                  </Button>
+                  {canRemove && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title={`Remove ${member.displayName}`}
+                      onClick={() => handleRemove(member.userId, member.displayName)}
+                    >
+                      <UserMinus className="h-4 w-4 text-[var(--accent-coral)]" />
+                    </Button>
+                  )}
                 </div>
               </div>
             );
@@ -251,62 +247,31 @@ export function MembersPage() {
         </Card>
       )}
 
-      {activeWorkspaceId && (
+      {perms.canInviteWorkspaceMembers && activeWorkspaceId && (
         <Card>
           <CardHeader>
             <CardTitle>Invite a teammate</CardTitle>
             <CardDescription>
-              {perms.canInviteWorkspaceMembers
-                ? 'Invite by their sign-in email. They will see and accept the invitation on their Dashboard or Team Members page.'
-                : 'Only Owners and Admins can invite new members to the workspace.'}
+              Invite by their sign-in email. They will see and accept the invitation on their
+              Dashboard or Team Members page.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit(onInvite)} className="flex flex-col gap-3 sm:flex-row">
               <div className="flex-1">
-                <Input
-                  placeholder="colleague@company.com"
-                  disabled={!perms.canInviteWorkspaceMembers}
-                  title={
-                    perms.canInviteWorkspaceMembers
-                      ? undefined
-                      : 'Only Owners and Admins can invite members.'
-                  }
-                  {...register('email')}
-                />
+                <Input placeholder="colleague@company.com" {...register('email')} />
                 {errors.email && (
                   <p className="mt-1 text-xs text-[var(--accent-coral)]">{errors.email.message}</p>
                 )}
               </div>
               <select
                 {...register('role')}
-                disabled={!perms.canInviteWorkspaceMembers}
-                title={
-                  perms.canInviteWorkspaceAdmin
-                    ? 'Select role for invited user'
-                    : 'Admins can invite Members only. Only Owners can invite Admins.'
-                }
-                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
               >
                 <option value="member">Member</option>
-                <option
-                  value="admin"
-                  disabled={!perms.canInviteWorkspaceAdmin}
-                  title="Only workspace Owners can invite Admins"
-                >
-                  Admin {!perms.canInviteWorkspaceAdmin ? '(Owner only)' : ''}
-                </option>
+                {perms.canInviteWorkspaceAdmin && <option value="admin">Admin</option>}
               </select>
-              <Button
-                type="submit"
-                disabled={!perms.canInviteWorkspaceMembers}
-                title={
-                  perms.canInviteWorkspaceMembers
-                    ? 'Send invitation'
-                    : 'Only Owners and Admins can invite members.'
-                }
-                isLoading={isSubmitting}
-              >
+              <Button type="submit" isLoading={isSubmitting}>
                 <MailPlus className="h-4 w-4" />
                 Send invite
               </Button>

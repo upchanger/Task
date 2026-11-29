@@ -191,20 +191,6 @@ export function ProjectDetailPage() {
               !isLastLead;
             const canRemove = perms.canRemoveProjectMember(normRole, leads.length);
 
-            const roleTooltip = isLastLead
-              ? 'Every project must have at least one Lead.'
-              : !perms.canManageProjectMembers
-                ? 'Only Owners, Admins, or Project Leads can change project roles.'
-                : normRole === 'lead' && !perms.canAssignProjectRole('lead')
-                  ? 'Only Owners or Admins can change the Lead role.'
-                  : 'Change project role';
-
-            const removeTooltip = isLastLead
-              ? 'Every project must have at least one Lead.'
-              : !canRemove
-                ? 'You do not have permission to remove this project member.'
-                : `Remove ${pm.displayName} from project`;
-
             return (
               <div
                 key={pm.userId}
@@ -215,51 +201,50 @@ export function ProjectDetailPage() {
                   <span className="text-xs font-medium">{pm.displayName}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <select
-                    value={normRole}
-                    disabled={!canChangeRole}
-                    title={roleTooltip}
-                    onChange={async (e) => {
-                      try {
-                        await updateProjectMemberRole(
-                          activeWorkspaceId,
-                          project.id,
-                          pm.userId,
-                          e.target.value as ProjectRole,
-                        );
-                        toast.success('Project role updated');
-                      } catch (err) {
-                        toast.error('Update failed', getReadableErrorMessage(err));
-                      }
-                    }}
-                    className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <option
-                      value="lead"
-                      disabled={!perms.canAssignProjectRole('lead')}
-                      title="Only Owners or Admins can assign the Lead role."
+                  {canChangeRole ? (
+                    <select
+                      value={normRole}
+                      onChange={async (e) => {
+                        try {
+                          await updateProjectMemberRole(
+                            activeWorkspaceId,
+                            project.id,
+                            pm.userId,
+                            e.target.value as ProjectRole,
+                          );
+                          toast.success('Project role updated');
+                        } catch (err) {
+                          toast.error('Update failed', getReadableErrorMessage(err));
+                        }
+                      }}
+                      className="h-7 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
                     >
-                      Lead {!perms.canAssignProjectRole('lead') ? '(Admin/Owner)' : ''}
-                    </option>
-                    <option value="team_member">Team Member</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!canRemove}
-                    title={removeTooltip}
-                    onClick={async () => {
-                      try {
-                        await removeProjectMember(activeWorkspaceId, project.id, pm.userId);
-                        toast.success('Removed from project', 'Assigned tasks were unassigned.');
-                      } catch (err) {
-                        toast.error('Remove failed', getReadableErrorMessage(err));
-                      }
-                    }}
-                    className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--accent-coral)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                  >
-                    <UserMinus className="h-3.5 w-3.5" />
-                  </button>
+                      {perms.canAssignProjectRole('lead') && <option value="lead">Lead</option>}
+                      <option value="team_member">Team Member</option>
+                      <option value="viewer">Viewer</option>
+                    </select>
+                  ) : (
+                    <Badge variant="neutral" className="capitalize">
+                      {normRole.replace('_', ' ')}
+                    </Badge>
+                  )}
+                  {canRemove && (
+                    <button
+                      type="button"
+                      title={`Remove ${pm.displayName} from project`}
+                      onClick={async () => {
+                        try {
+                          await removeProjectMember(activeWorkspaceId, project.id, pm.userId);
+                          toast.success('Removed from project', 'Assigned tasks were unassigned.');
+                        } catch (err) {
+                          toast.error('Remove failed', getReadableErrorMessage(err));
+                        }
+                      }}
+                      className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--accent-coral)] cursor-pointer"
+                    >
+                      <UserMinus className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -299,19 +284,15 @@ export function ProjectDetailPage() {
               />
             ))}
           </div>
-          <Button
-            variant="dark"
-            disabled={!perms.canCreateTask}
-            title={
-              perms.canCreateTask
-                ? 'Create a new task'
-                : 'Only Owners, Admins, or Project Leads can create tasks.'
-            }
-            onClick={() => handleOpenCreateTask(project.statuses[0]?.id ?? 'todo')}
-          >
-            <Plus className="h-4 w-4" />
-            Create Task
-          </Button>
+          {perms.canCreateTask && (
+            <Button
+              variant="dark"
+              onClick={() => handleOpenCreateTask(project.statuses[0]?.id ?? 'todo')}
+            >
+              <Plus className="h-4 w-4" />
+              Create Task
+            </Button>
+          )}
         </div>
       </div>
 
@@ -460,8 +441,6 @@ export function ProjectDetailPage() {
               ? tasks.filter((t) => t.status === 'completed').length
               : project.completedTaskCount;
           const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-          const settingsTooltip =
-            'Only Workspace Owners and Admins can modify project settings or delete projects.';
 
           return (
             <div className="grid gap-5 md:grid-cols-2">
@@ -497,49 +476,51 @@ export function ProjectDetailPage() {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-[var(--text-secondary)]">Visibility</span>
-                    <select
-                      value={project.visibility}
-                      disabled={!perms.canEditProjectSettings}
-                      title={perms.canEditProjectSettings ? 'Change visibility' : settingsTooltip}
-                      onChange={(e) =>
-                        updateProject(activeWorkspaceId, project.id, {
-                          visibility: e.target.value as ProjectVisibility,
-                        })
-                      }
-                      className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <option value="workspace">Public (all workspace members)</option>
-                      <option value="private">Private (invited only)</option>
-                    </select>
+                    {perms.canEditProjectSettings ? (
+                      <select
+                        value={project.visibility}
+                        onChange={(e) =>
+                          updateProject(activeWorkspaceId, project.id, {
+                            visibility: e.target.value as ProjectVisibility,
+                          })
+                        }
+                        className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
+                      >
+                        <option value="workspace">Public (all workspace members)</option>
+                        <option value="private">Private (invited only)</option>
+                      </select>
+                    ) : (
+                      <span className="text-xs font-medium">
+                        {project.visibility === 'workspace' ? 'Public' : 'Private'}
+                      </span>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2 pt-3">
-                    <select
-                      value={project.status}
-                      disabled={!perms.canEditProjectSettings}
-                      title={perms.canEditProjectSettings ? 'Change project status' : settingsTooltip}
-                      onChange={(e) =>
-                        updateProject(activeWorkspaceId, project.id, {
-                          status: e.target.value as ProjectStatus,
-                        })
-                      }
-                      className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <option value="active">Active</option>
-                      <option value="on_hold">On Hold</option>
-                      <option value="completed">Completed</option>
-                      <option value="archived">Archived</option>
-                    </select>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={!perms.canDeleteProject}
-                      title={perms.canDeleteProject ? 'Delete project' : settingsTooltip}
-                      onClick={handleDeleteProject}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Delete project
-                    </Button>
-                  </div>
+                  {(perms.canEditProjectSettings || perms.canDeleteProject) && (
+                    <div className="flex items-center gap-2 pt-3">
+                      {perms.canEditProjectSettings && (
+                        <select
+                          value={project.status}
+                          onChange={(e) =>
+                            updateProject(activeWorkspaceId, project.id, {
+                              status: e.target.value as ProjectStatus,
+                            })
+                          }
+                          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs"
+                        >
+                          <option value="active">Active</option>
+                          <option value="on_hold">On Hold</option>
+                          <option value="completed">Completed</option>
+                          <option value="archived">Archived</option>
+                        </select>
+                      )}
+                      {perms.canDeleteProject && (
+                        <Button size="sm" variant="destructive" onClick={handleDeleteProject}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete project
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -549,81 +530,58 @@ export function ProjectDetailPage() {
                 </CardHeader>
                 <CardContent className="space-y-4 text-sm">
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Workspace Owners and Admins automatically have full access. Assign project roles
-                    to workspace Members below.
+                    Workspace Owners and Admins automatically have full access. Project roles are
+                    assigned to workspace Members below.
                   </p>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={selectedNewMemberId}
-                      disabled={!perms.canManageProjectMembers}
-                      title={
-                        perms.canManageProjectMembers
-                          ? 'Choose workspace member'
-                          : 'Only Owners, Admins, or Project Leads can add project members.'
-                      }
-                      onChange={(e) => setSelectedNewMemberId(e.target.value)}
-                      className="h-8 min-w-[160px] flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <option value="">Select workspace member...</option>
-                      {eligibleWorkspaceMembers.map((m) => (
-                        <option key={m.userId} value={m.userId}>
-                          {m.displayName} ({m.email})
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={selectedNewMemberRole}
-                      disabled={!perms.canManageProjectMembers}
-                      title={
-                        perms.canManageProjectMembers
-                          ? 'Choose project role'
-                          : 'Only Owners, Admins, or Project Leads can assign project roles.'
-                      }
-                      onChange={(e) => setSelectedNewMemberRole(e.target.value as ProjectRole)}
-                      className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      <option value="team_member">Team Member</option>
-                      <option value="viewer">Viewer</option>
-                      <option
-                        value="lead"
-                        disabled={!perms.canAssignProjectRole('lead')}
-                        title="Only Owners or Admins can assign the Lead role."
+                  {perms.canManageProjectMembers && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={selectedNewMemberId}
+                        onChange={(e) => setSelectedNewMemberId(e.target.value)}
+                        className="h-8 min-w-[160px] flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs"
                       >
-                        Lead {!perms.canAssignProjectRole('lead') ? '(Admin/Owner)' : ''}
-                      </option>
-                    </select>
-                    <Button
-                      size="sm"
-                      disabled={!perms.canManageProjectMembers || !selectedNewMemberId}
-                      title={
-                        !perms.canManageProjectMembers
-                          ? 'Only Owners, Admins, or Project Leads can add project members.'
-                          : !selectedNewMemberId
-                            ? 'Select a workspace member first'
-                            : 'Add member to project'
-                      }
-                      onClick={async () => {
-                        const target = members.find((m) => m.userId === selectedNewMemberId);
-                        if (!target) return;
-                        try {
-                          await addProjectMember(
-                            activeWorkspaceId,
-                            project.id,
-                            target,
-                            selectedNewMemberRole,
-                          );
-                          setSelectedNewMemberId('');
-                          toast.success('Added to project', `${target.displayName} now has access.`);
-                        } catch (err) {
-                          toast.error('Could not add member', getReadableErrorMessage(err));
-                        }
-                      }}
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      Add
-                    </Button>
-                  </div>
+                        <option value="">Select workspace member...</option>
+                        {eligibleWorkspaceMembers.map((m) => (
+                          <option key={m.userId} value={m.userId}>
+                            {m.displayName} ({m.email})
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={selectedNewMemberRole}
+                        onChange={(e) => setSelectedNewMemberRole(e.target.value as ProjectRole)}
+                        className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
+                      >
+                        <option value="team_member">Team Member</option>
+                        <option value="viewer">Viewer</option>
+                        {perms.canAssignProjectRole('lead') && <option value="lead">Lead</option>}
+                      </select>
+                      <Button
+                        size="sm"
+                        disabled={!selectedNewMemberId}
+                        onClick={async () => {
+                          const target = members.find((m) => m.userId === selectedNewMemberId);
+                          if (!target) return;
+                          try {
+                            await addProjectMember(
+                              activeWorkspaceId,
+                              project.id,
+                              target,
+                              selectedNewMemberRole,
+                            );
+                            setSelectedNewMemberId('');
+                            toast.success('Added to project', `${target.displayName} now has access.`);
+                          } catch (err) {
+                            toast.error('Could not add member', getReadableErrorMessage(err));
+                          }
+                        }}
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        Add
+                      </Button>
+                    </div>
+                  )}
 
                   <div className="space-y-3">
                     {renderProjectMemberGroup('Leads', leads)}
