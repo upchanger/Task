@@ -33,8 +33,8 @@ export function WorkspaceSwitcher({ collapsed, onCreateClick }: Props) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          'flex w-full items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer',
-          collapsed && 'justify-center px-1.5',
+          'flex items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer',
+          collapsed ? 'h-9 w-9 justify-center p-1' : 'w-full px-2.5 py-2',
         )}
       >
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-primary)] text-xs font-bold text-white">

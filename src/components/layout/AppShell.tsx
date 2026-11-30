@@ -103,8 +103,13 @@ export function AppShell({ projects, unreadCount, onCreateProjectClick }: AppShe
   const SidebarContent = (
     <div className="flex h-full flex-col justify-between p-3">
       <div className="space-y-5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            'flex items-center gap-2',
+            sidebarCollapsed ? 'flex-col justify-center' : 'justify-between',
+          )}
+        >
+          <div className={cn(sidebarCollapsed ? 'w-auto' : 'min-w-0 flex-1')}>
             <WorkspaceSwitcher
               collapsed={sidebarCollapsed}
               onCreateClick={() => setCreateWsOpen(true)}
